@@ -10,7 +10,7 @@ The artifact is an **Android beta package**, not a Google Play production releas
 
 ## Test installation
 
-Copy `Deltos-Android-Beta.apk` to an Android phone. Open it in Files and permit installation from that source if Android asks. Use a device you control. Don't disable Play Protect to bypass a detected threat. If updating a previous beta with a *different signing key*, uninstall the old app first; its local data will be deleted. Always export/backup anything important before uninstalling.
+Copy `Deltos-QA.apk` to a device you control and open it in Files. Android may ask for permission to install from that source. Keep Play Protect enabled. The isolated QA package does not overwrite an installed Deltos production-package app.
 
 ## Important Gmail limitation
 
@@ -27,19 +27,6 @@ See the [Google WebView OAuth policy](https://developers.googleblog.com/en/upcom
 
 Features that currently depend on the browser being open (e.g. scheduled sends/reminders) also need a genuine Android background scheduler and notification implementation before being advertised as reliable when the app is closed.
 
-## Long-lived signing identity for seamless updates
-
-The workflow generates a *temporary signing certificate for each run* unless the owner adds these four protected [GitHub Actions secrets](https://github.com/marcusdhaynes/Deltos/settings/secrets/actions):
-
-- `DELTOS_ANDROID_KEYSTORE_BASE64`: Base64 content of a private Android keystore file
-- `DELTOS_ANDROID_KEYSTORE_PASSWORD`: The keystore password
-- `DELTOS_ANDROID_KEY_ALIAS`: The key's alias
-- `DELTOS_ANDROID_KEY_PASSWORD`: The private key password (optional if same as keystore password)
-
-Never commit keystore files or passwords. Keep a secure offline backup of the signing key; losing the release key blocks seamless upgrades of independently distributed APKs. Once configured, GitHub Actions signs future builds with the same certificate. The workflow does not create Google OAuth credentials or change the Google Play enrollment/verification requirements.
-
-For Play Store distribution, also prepare a signed **AAB**, privacy policies, required Google verification and Play Console release testing. A properly signed APK alone does not meet these requirements.
-
 ## Acceptance checklist
 
 1. GitHub APK build succeeds and Android `apksigner verify` passes.
@@ -50,14 +37,7 @@ For Play Store distribution, also prepare a signed **AAB**, privacy policies, re
 6. Verify release signing identity remains stable between versions and install an update without uninstalling.
 7. Verify notifications, reminders and scheduled actions while backgrounded or force-closed; do not promise background behavior if unimplemented.
 
-### Release signing gate and existing test installations
-
-The permanent snapshot upload requires persistent signing credentials **and** a matching
-`DELTOS_ANDROID_CERT_SHA256` repository variable (the verified publisher certificate SHA-256,
-not a password or key). Obtain the fingerprint independently from the approved key's public
-certificate; do not copy a fingerprint out of an untrusted or temporary test build. APKs signed
-with a generated test key remain CI artifacts and are not uploaded to a public snapshot.
-Once a versioned public asset exists, the workflow will not overwrite it.
+### Existing test installations
 
 The public 0.1.238 and 0.1.239 test APKs have different certificates, so Android rejects an
 over-the-top transition between them regardless of version or install permission. Configuring
@@ -78,9 +58,8 @@ limitations are unchanged.
 
 For a fresh publisher-signed baseline, first anchor the certificate and ensure
 separate backup/migration instructions are verified for users of old temporary
-keys. Establish the fixed GitHub Releases feed asset
-`deltos-android-feed/deltos-update.json` in the existing Actions release job,
-using only signed, version-pinned APK artifacts with tags
+keys. Establish the fixed update pointer `deltos-update.json` on the
+`android-update-feed` GitHub branch using only signed, version-pinned APK artifacts with tags
 `deltos-android-<versionCode>` and file name `Deltos.apk`. The release manifest
 must carry `packageName`, `signerSha256`, `versionCode`, `size`, `sha256`, `tag`,
 and `file`. Publish a feed pointer only after the actual release asset is
@@ -106,3 +85,54 @@ signed target. Production uses a persisted 15-minute periodic job instead. They 
 remains foregrounded, Android reports success, and the original install timestamp and
 existing app-data marker survive. These fixture results do not qualify the production
 identity or migrate an existing incompatible test install.
+
+### Protected signed staging (no release publication)
+
+The same workflow includes a manual staging job gated to an explicitly approved full
+`main` SHA and the owner-controlled `android-production` GitHub environment. Before
+using the staging job, the owner must configure that environment with required reviewers,
+prevent self-review, restrict deployments to protected `main`, and configure:
+
+- Secrets `ANDROID_KEYSTORE_B64`, `ANDROID_STORE_PASSWORD`, and optional
+  `ANDROID_KEY_PASSWORD` if different. Keep an owner-managed offline backup; do not
+  paste signing material into chat, a commit, a PR, or a workflow log.
+- Variables `ANDROID_SIGNER_SHA256` and `ANDROID_KEY_ALIAS`; the alias may instead
+  be a secret. Record the certificate fingerprint from the independently trusted
+  publisher certificate, not a downloaded temporary beta.
+
+The staging job never falls back to a test key and has a read-only token. It emits a
+seven-day signed staging artifact and manifest, not a release. First-baseline mode
+requires no existing feed and Android versionCode above 1239. Successor mode requires
+an intact feed with the identical pinned signer, an immutable previous release with a matching
+GitHub asset SHA-256, and a strictly higher versionCode. Both modes reject an occupied
+candidate release or Git tag. The normal QA job is separate, always uses a different app ID
+and temporary key, never reads the protected environment, and never publishes snapshots.
+
+Publication remains a separate owner-controlled step. Enable immutable GitHub releases
+first. Stage a release in draft; confirm its uploaded APK size and SHA-256, pinned signer,
+identity/version and exact git commit match the staging record; then publish the immutable
+version release. Advance the channel pointer with a non-forced commit to the separately protected
+`android-update-feed` branch only after the signed immutable APK is reachable and the eligible
+upgrade has been qualified. Do not use a mutable Release asset for the pointer: repository
+immutability applies to new published releases. Treat
+a missing pointer as temporarily unavailable, never as permission to download an unverified
+fallback. GitHub's latest generic cross-platform snapshot is not the Android channel.
+
+### Legacy data and auth boundary
+
+For a **same-signer** in-place upgrade, Android retains app-private data and WebView storage.
+The published 0.1.238 and 0.1.239 were signed with unrelated temporary keys, so a newly signed
+baseline cannot replace either one in place. We did not find a supported app-level export/import
+path in those builds. Do not ask a user to remove a working installation or alter device security
+settings on the assumption of a restore. Android must not be made to share private storage
+between unrelated signers.
+
+Only data confirmed present in Gmail can be recovered through a fresh, independently verified
+login (for example mail, labels, and server-synced drafts). Device-only WebView settings and
+local scheduling, reminders, and pending local mailbox operations cannot be assumed recoverable.
+OAuth access tokens and local auth sessions are credentials, not migration material; never export
+them. The current native Tauri wrapper also does not register the
+`oauth_listen`/`oauth_wait_code` commands that its WebView Google login invokes, so a successful
+APK install does not imply fresh Google login works. Before recommending migration to a first
+production baseline, test the system-browser login path and verify what data actually reappears
+on a disposable account. A simultaneous isolated QA app is not a data-migration tool.

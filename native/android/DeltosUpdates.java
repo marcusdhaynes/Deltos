@@ -46,6 +46,9 @@ public final class DeltosUpdates extends ContentProvider {
     private static final String TAG = "DeltosUpdates";
     private static final String BASE = DeltosUpdateConfig.FIXTURE
         ? "http://10.0.2.2:8765/" : "https://github.com/marcusdhaynes/Deltos/releases/download/";
+    private static final String FEED = DeltosUpdateConfig.FIXTURE
+        ? BASE + "deltos-android-feed/deltos-update.json"
+        : "https://raw.githubusercontent.com/marcusdhaynes/Deltos/android-update-feed/deltos-update.json";
     private static final long MAX_APK = 160L * 1024 * 1024;
     private static final long QUIET = 120_000L;
     private static final int JOB = 21337;
@@ -219,7 +222,7 @@ public final class DeltosUpdates extends ContentProvider {
                     && "10.0.2.2".equals(host) && url.getPort() == 8765;
             boolean allowRelease = "https".equals(url.getProtocol()) && url.getPort() == -1
                     && (host.equals("github.com") || host.equals("release-assets.githubusercontent.com")
-                        || host.equals("objects.githubusercontent.com"));
+                        || host.equals("objects.githubusercontent.com") || url.toString().equals(FEED));
             if (url.getUserInfo() != null || !(allowFixture || (!DeltosUpdateConfig.FIXTURE && allowRelease)))
                 throw new SecurityException("origin");
             HttpURLConnection h = (HttpURLConnection) url.openConnection();
@@ -238,7 +241,7 @@ public final class DeltosUpdates extends ContentProvider {
     }
 
     private static byte[] readManifest() throws Exception {
-        HttpURLConnection h = connection(BASE + "deltos-android-feed/deltos-update.json");
+        HttpURLConnection h = connection(FEED);
         try (InputStream in = h.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096];
             for (int n; (n = in.read(buf)) != -1;) {
