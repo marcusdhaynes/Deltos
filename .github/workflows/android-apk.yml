@@ -2,7 +2,7 @@ name: Installable Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'verify/deltos-android-updater']
 permissions:
   contents: write
 # Keep builds from separate commits: older builds must not be cancelled
@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -38,8 +39,16 @@ jobs:
           node scripts/version-ci.mjs
           npm run icons
       - name: Initialize Android and build latest Deltos source
+        env:
+          DELTOS_ANDROID_CERT_SHA256: ${{ vars.DELTOS_ANDROID_CERT_SHA256 }}
         run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            export DELTOS_ANDROID_CERT_SHA256=''
+            node --input-type=module -e 'import fs from "node:fs"; const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p)); c.identifier="com.marcusdhaynes.deltos.updaterqa"; c.productName="Deltos Updater QA"; fs.writeFileSync(p,JSON.stringify(c));'
+          fi
+          python3 -m unittest discover -s scripts -p test_configure_android_updater.py
           npm run android:init
+          python3 scripts/configure_android_updater.py src-tauri/gen/android
           npm run android:build
       - name: Test the release signer gate
         run: node --test scripts/verify-android-signer.test.mjs
@@ -47,10 +56,10 @@ jobs:
         id: signing
         env:
           DELTOS_ANDROID_CERT_SHA256: ${{ vars.DELTOS_ANDROID_CERT_SHA256 }}
-          KEYSTORE_BASE64: ${{ secrets.DELTOS_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.DELTOS_ANDROID_KEY_ALIAS }}
+          KEYSTORE_BASE64: ${{ github.ref == 'refs/heads/main' && secrets.DELTOS_ANDROID_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.DELTOS_ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.DELTOS_ANDROID_KEY_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.DELTOS_ANDROID_KEY_ALIAS || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -66,7 +75,7 @@ jobs:
             exit 1
           fi
           PERSISTENT=false
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/deltos-signing.jks"
             export APK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
             export APK_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
@@ -106,7 +115,7 @@ jobs:
       - name: Upload verified installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Deltos-Android-Installable-APK
+          name: Deltos-Android-${{ github.ref == 'refs/heads/main' && 'Installable-APK' || 'Updater-QA-Only' }}
           path: android-output/Deltos-Android-Beta.apk
           if-no-files-found: error
           retention-days: 90

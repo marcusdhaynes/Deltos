@@ -65,3 +65,34 @@ a persistent publisher key cannot repair a device's incompatible signing history
 uninstall a working copy until important local data has been exported and a migration plan
 is verified. No zero-touch updater is enabled by this signing guard. It needs two consecutive,
 compatible publisher-signed builds and an in-place background install test that preserves data.
+
+### Candidate background updater (not enabled on the qualification branch)
+
+The Android 12+ updater is generated from `native/android/DeltosUpdates.java`
+when building the Tauri APK. The existing **Installable Android APK** workflow
+compiles branch `verify/deltos-android-updater` with package
+`com.marcusdhaynes.deltos.updaterqa`, an empty publisher pin, and a temporary
+QA signing key; it cannot update a real Deltos installation. Neither that
+artifact nor the workflow creates a public update channel. Existing Gmail OAuth
+limitations are unchanged.
+
+For a fresh publisher-signed baseline, first anchor the certificate and ensure
+separate backup/migration instructions are verified for users of old temporary
+keys. Establish the fixed GitHub Releases feed asset
+`deltos-android-feed/deltos-update.json` in the existing Actions release job,
+using only signed, version-pinned APK artifacts with tags
+`deltos-android-<versionCode>` and file name `Deltos.apk`. The release manifest
+must carry `packageName`, `signerSha256`, `versionCode`, `size`, `sha256`, `tag`,
+and `file`. Publish a feed pointer only after the actual release asset is
+verified; do not point it at an existing temporary-key snapshot. The installed
+app must have normal Android install-source permission; it does not bypass a
+permission, protected installation policy, or pending approval.
+
+Qualification required before publishing: two consecutive publisher-signed APKs
+with increasing version codes; Android 14 and 16 emulators running the baseline
+offline then backgrounded before network is restored; verify Android's
+scheduler, install result, timestamp and existing app data, with no installer
+taps, forced scheduler run, or use of ADB to install the target. If a device's
+installed certificate is incompatible, never overwrite or remove the installed
+copy without a verified data plan. No real silent-upgrade claim is made by a
+successful build alone.
