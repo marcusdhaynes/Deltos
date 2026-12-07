@@ -8,7 +8,7 @@ server=
 cleanup() {
   r=$?
   if ((r)); then
-    adb logcat -d -s DeltosUpdates:I PackageInstaller:I '*:S' || true
+    adb logcat -d -s DeltosUpdates:I PackageInstaller:I AndroidRuntime:E '*:S' || true
     adb shell dumpsys jobscheduler "$pkg" || true
   fi
   if [[ -n "$server" ]]; then kill "$server" || true; fi
@@ -46,6 +46,7 @@ EOF
 cat > "$w/AndroidManifest.xml" <<EOF
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -87,7 +88,12 @@ focus() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivit
 # ADB installs only the baseline and mimics prior consent, never the target.
 adb install "$w/90101.apk"
 adb shell appops set --uid "$pkg" REQUEST_INSTALL_PACKAGES allow
+adb logcat -c
 adb shell am start -W -n "$pkg/com.marcusdhaynes.updates.FixtureActivity"
+adb logcat -d -s DeltosUpdates:I '*:S' | grep 'Updater schedule result 1'
+job_state=$(adb shell cmd jobscheduler get-job-state "$pkg" 21337)
+echo "Android JobScheduler state: $job_state"
+[[ "$job_state" = *waiting* || "$job_state" = *pending* || "$job_state" = *ready* ]]
 marker="/sdcard/Android/data/$pkg/files/upgrade-marker"
 adb shell "mkdir -p /sdcard/Android/data/$pkg/files && echo preserve-me > $marker"
 initial=$(install_time)
@@ -101,11 +107,11 @@ for i in $(seq 1 20); do
   sleep 1
 done
 [[ "$current_focus" = *launcher* ]]
-# Before the server is ready there is no update to fetch. Do not force the
-# scheduler: Android may take until the next 15-minute window to run the job.
+# A fixture-only minimum latency after initial launch leaves the usual two-minute
+# quiet guard intact. Android schedules the job; no command forces it to run.
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$w/feed" > "$w/server.log" 2>&1 &
 server=$!
-for i in $(seq 1 110); do
+for i in $(seq 1 47); do
   current_focus=$(focus)
   [[ "$current_focus" = *launcher* ]]
   version=$(version_code)
@@ -113,7 +119,9 @@ for i in $(seq 1 110); do
   if [[ "$version" = 90102 ]]; then
     test "$(install_time)" = "$initial"
     test "$(adb shell cat "$marker")" = preserve-me
-    adb logcat -d -s DeltosUpdates:I '*:S' | grep 'Android install result 0 for version 90102'
+    adb logcat -d -s DeltosUpdates:I '*:S' > "$w/update.log"
+    grep 'Android started update job 21337' "$w/update.log"
+    grep 'Android install result 0 for version 90102' "$w/update.log"
     adb shell dumpsys jobscheduler "$pkg"
     cat "$w/server.log"
     echo "PASS: Deltos updater installed the signed successor naturally in the background without installer interaction."

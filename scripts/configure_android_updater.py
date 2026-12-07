@@ -31,7 +31,8 @@ def install(root, cert):
         raise ValueError("Generated Tauri application missing")
     if app.get(attr("name"), "").startswith(PREFIX):
         raise ValueError("Unexpected Tauri application class")
-    for permission in ("android.permission.REQUEST_INSTALL_PACKAGES",
+    for permission in ("android.permission.ACCESS_NETWORK_STATE",
+                       "android.permission.REQUEST_INSTALL_PACKAGES",
                        "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
                        "android.permission.RECEIVE_BOOT_COMPLETED"):
         if not any(n.get(attr("name")) == permission for n in m.findall("uses-permission")):

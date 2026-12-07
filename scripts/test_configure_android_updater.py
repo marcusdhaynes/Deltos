@@ -18,7 +18,9 @@ class ConfigureTest(unittest.TestCase):
             result = ET.parse(manifest).getroot()
             app = result.find("application")
             self.assertEqual(app.find("activity").get(attr("name")), ".MainActivity")
-            self.assertEqual(len(result.findall("uses-permission")), 4)
+            self.assertEqual(len(result.findall("uses-permission")), 5)
+            self.assertIn("android.permission.ACCESS_NETWORK_STATE",
+                          [node.get(attr("name")) for node in result.findall("uses-permission")])
             for tag, name in [("provider", PREFIX), ("service", PREFIX + "$UpdateJob"), ("receiver", PREFIX + "$Result")]:
                 self.assertEqual(len(app.findall(tag)), 1)
                 self.assertEqual(app.find(tag).get(attr("name")), name)

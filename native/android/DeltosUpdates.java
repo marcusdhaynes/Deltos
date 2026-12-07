@@ -69,10 +69,18 @@ public final class DeltosUpdates extends ContentProvider {
             public void onActivityDestroyed(Activity a) { touch(); }
         });
         JobScheduler scheduler = c.getSystemService(JobScheduler.class);
-        if (scheduler != null && scheduler.getPendingJob(JOB) == null)
-            scheduler.schedule(new JobInfo.Builder(JOB, new ComponentName(c, UpdateJob.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true)
-                .setPersisted(true).setPeriodic(15 * 60_000L).build());
+        if (scheduler != null && scheduler.getPendingJob(JOB) == null) {
+            JobInfo.Builder b = new JobInfo.Builder(JOB, new ComponentName(c, UpdateJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).setPersisted(true);
+            if (DeltosUpdateConfig.FIXTURE) b.setMinimumLatency(QUIET + 10_000L);
+            else b.setPeriodic(15 * 60_000L);
+            try {
+                int result = scheduler.schedule(b.build());
+                Log.i(TAG, "Updater schedule result " + result);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Updater schedule failed: " + error.getClass().getSimpleName());
+            }
+        }
         return true;
     }
 
@@ -87,6 +95,7 @@ public final class DeltosUpdates extends ContentProvider {
     public static final class UpdateJob extends JobService {
         private AtomicBoolean cancel;
         @Override public boolean onStartJob(JobParameters p) {
+            Log.i(TAG, "Android started update job " + p.getJobId());
             AtomicBoolean token = new AtomicBoolean();
             cancel = token;
             IO.execute(() -> {
