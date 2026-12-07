@@ -42,9 +42,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The publisher-signed GitHub channel only. No UI, permission changes or input simulation. */
 public final class DeltosUpdates extends ContentProvider {
-    private static final String APP = "com.marcusdhaynes.deltos";
+    private static final String APP = DeltosUpdateConfig.FIXTURE ? "com.marcusdhaynes.deltos.updaterqa" : "com.marcusdhaynes.deltos";
     private static final String TAG = "DeltosUpdates";
-    private static final String BASE = "https://github.com/marcusdhaynes/Deltos/releases/download/";
+    private static final String BASE = DeltosUpdateConfig.FIXTURE
+        ? "http://10.0.2.2:8765/" : "https://github.com/marcusdhaynes/Deltos/releases/download/";
     private static final long MAX_APK = 160L * 1024 * 1024;
     private static final long QUIET = 120_000L;
     private static final int JOB = 21337;
@@ -205,9 +206,13 @@ public final class DeltosUpdates extends ContentProvider {
         URL url = new URL(address);
         for (int hop = 0; hop < 6; hop++) {
             String host = url.getHost();
-            if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null || url.getPort() != -1
-                    || !(host.equals("github.com") || host.equals("release-assets.githubusercontent.com")
-                    || host.equals("objects.githubusercontent.com"))) throw new SecurityException("origin");
+            boolean allowFixture = DeltosUpdateConfig.FIXTURE && hop == 0 && "http".equals(url.getProtocol())
+                    && "10.0.2.2".equals(host) && url.getPort() == 8765;
+            boolean allowRelease = "https".equals(url.getProtocol()) && url.getPort() == -1
+                    && (host.equals("github.com") || host.equals("release-assets.githubusercontent.com")
+                        || host.equals("objects.githubusercontent.com"));
+            if (url.getUserInfo() != null || !(allowFixture || (!DeltosUpdateConfig.FIXTURE && allowRelease)))
+                throw new SecurityException("origin");
             HttpURLConnection h = (HttpURLConnection) url.openConnection();
             h.setInstanceFollowRedirects(false);
             h.setConnectTimeout(10_000);

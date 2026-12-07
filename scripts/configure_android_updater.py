@@ -51,7 +51,7 @@ def install(root, cert):
     shutil.copy(source, dest / source.name)
     (dest / "DeltosUpdateConfig.java").write_text(
         'package com.marcusdhaynes.updates;\n'
-        'final class DeltosUpdateConfig { static final String CERT = "' + cert + '"; }\n'
+        'final class DeltosUpdateConfig { static final String CERT = "' + cert + '"; static final boolean FIXTURE = false; }\n'
     )
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
 

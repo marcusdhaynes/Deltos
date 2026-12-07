@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'verify/deltos-android-updater']
 permissions:
-  contents: write
+  contents: read
 # Keep builds from separate commits: older builds must not be cancelled
 # when a newer commit arrives before the APK is ready.
 concurrency:
@@ -13,6 +13,8 @@ concurrency:
 jobs:
   apk:
     name: Build and verify APK
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -144,3 +146,43 @@ jobs:
           sha256sum "$VERSIONED" > "${VERSIONED}.sha256"
           gh release upload "$TAG" "$VERSIONED" "${VERSIONED}.sha256" \
             --repo "$GITHUB_REPOSITORY"
+
+  emulator-updater:
+    name: Qualify silent install on API ${{ matrix.api }}
+    if: github.ref == 'refs/heads/verify/deltos-android-updater'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            image: default
+          - api: 36
+            image: google_apis
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify signed background upgrade using an isolated emulator feed
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.image }}
+          arch: x86_64
+          profile: pixel_6
+          script: bash scripts/test-android-silent-upgrade.sh

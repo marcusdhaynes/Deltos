@@ -96,3 +96,12 @@ taps, forced scheduler run, or use of ADB to install the target. If a device's
 installed certificate is incompatible, never overwrite or remove the installed
 copy without a verified data plan. No real silent-upgrade claim is made by a
 successful build alone.
+
+The existing APK workflow additionally compiles two tiny, separately signed QA APK versions
+using the actual updater source. The isolated fixture package alone allows a local emulator
+HTTP feed; the Tauri build always compiles that mode out. The GitHub-hosted emulators set
+standard install-source permission as setup, install only the baseline with ADB, and wait
+for the natural background job to install the signed target. They verify the launcher
+remains foregrounded, Android reports success, and the original install timestamp and
+existing app-data marker survive. These fixture results do not qualify the production
+identity or migrate an existing incompatible test install.
