@@ -41,8 +41,12 @@ jobs:
         run: |
           npm run android:init
           npm run android:build
+      - name: Test the release signer gate
+        run: node --test scripts/verify-android-signer.test.mjs
       - name: Sign APK for Android installation
+        id: signing
         env:
+          DELTOS_ANDROID_CERT_SHA256: ${{ vars.DELTOS_ANDROID_CERT_SHA256 }}
           KEYSTORE_BASE64: ${{ secrets.DELTOS_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEY_PASSWORD }}
@@ -61,11 +65,17 @@ jobs:
             echo "::error::Android build-tools apksigner/zipalign are missing."
             exit 1
           fi
+          PERSISTENT=false
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/deltos-signing.jks"
             export APK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
             export APK_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             KEY_ALIAS_VALUE="$KEY_ALIAS"
+            PERSISTENT=true
+            if [ -z "$DELTOS_ANDROID_CERT_SHA256" ]; then
+              echo "::error::Configure the independently verified Deltos publisher fingerprint before enabling persistent signing."
+              exit 1
+            fi
             echo "Using persistent release signing credentials from GitHub Secrets."
           else
             # Installable PRIVATE TEST APK only. New temporary signing key per run.
@@ -87,8 +97,12 @@ jobs:
             --ks-key-alias "$KEY_ALIAS_VALUE" \
             --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD \
             --out android-output/Deltos-Android-Beta.apk "$RUNNER_TEMP/deltos-aligned.apk"
-          "$TOOLS/apksigner" verify --verbose --print-certs android-output/Deltos-Android-Beta.apk
+          "$TOOLS/apksigner" verify --verbose --print-certs android-output/Deltos-Android-Beta.apk > "$RUNNER_TEMP/deltos-verified-certs.txt"
+          if [ "$PERSISTENT" = true ]; then
+            node scripts/verify-android-signer.mjs "$RUNNER_TEMP/deltos-verified-certs.txt"
+          fi
           test -s android-output/Deltos-Android-Beta.apk
+          echo "publishable=$PERSISTENT" >> "$GITHUB_OUTPUT"
       - name: Upload verified installable APK
         uses: actions/upload-artifact@v4
         with:
@@ -97,7 +111,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Preserve installable APK in permanent snapshot release
+      - name: Preserve publisher-signed APK in permanent snapshot release
+        # Local QA may use temporary certificates. Distribution never may.
+        if: steps.signing.outputs.publishable == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,4 +134,4 @@ jobs:
           cp android-output/Deltos-Android-Beta.apk "$VERSIONED"
           sha256sum "$VERSIONED" > "${VERSIONED}.sha256"
           gh release upload "$TAG" "$VERSIONED" "${VERSIONED}.sha256" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+            --repo "$GITHUB_REPOSITORY"

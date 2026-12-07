@@ -49,3 +49,19 @@ For Play Store distribution, also prepare a signed **AAB**, privacy policies, re
 5. Exercise live Gmail send/undo/delete/draft actions with disposable test accounts.
 6. Verify release signing identity remains stable between versions and install an update without uninstalling.
 7. Verify notifications, reminders and scheduled actions while backgrounded or force-closed; do not promise background behavior if unimplemented.
+
+### Release signing gate and existing test installations
+
+The permanent snapshot upload requires persistent signing credentials **and** a matching
+`DELTOS_ANDROID_CERT_SHA256` repository variable (the verified publisher certificate SHA-256,
+not a password or key). Obtain the fingerprint independently from the approved key's public
+certificate; do not copy a fingerprint out of an untrusted or temporary test build. APKs signed
+with a generated test key remain CI artifacts and are not uploaded to a public snapshot.
+Once a versioned public asset exists, the workflow will not overwrite it.
+
+The public 0.1.238 and 0.1.239 test APKs have different certificates, so Android rejects an
+over-the-top transition between them regardless of version or install permission. Configuring
+a persistent publisher key cannot repair a device's incompatible signing history. Do not
+uninstall a working copy until important local data has been exported and a migration plan
+is verified. No zero-touch updater is enabled by this signing guard. It needs two consecutive,
+compatible publisher-signed builds and an in-place background install test that preserves data.
