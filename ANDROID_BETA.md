@@ -136,3 +136,12 @@ them. The current native Tauri wrapper also does not register the
 APK install does not imply fresh Google login works. Before recommending migration to a first
 production baseline, test the system-browser login path and verify what data actually reappears
 on a disposable account. A simultaneous isolated QA app is not a data-migration tool.
+
+The signed staging job additionally blocks **before signing** until the owner-reviewed
+`ANDROID_NATIVE_AUTH_QUALIFIED_SHA` names the exact approved commit after a real native
+system-browser login and same-account restore test, and
+`ANDROID_AUTH_BACKEND_ORIGIN` is explicitly configured and passes its read-only health
+and unauthenticated token checks. These values are not bypass switches. The known
+Render blueprint hostname returned HTTP 404 for both endpoints on Dec 7 and the
+current native bridge is incomplete, so do not set the qualification variable or promote
+a signed candidate now. The isolated updater fixture does not test Gmail auth.

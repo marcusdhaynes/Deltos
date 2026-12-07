@@ -53,6 +53,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_configure_android_updater.py
           node --test scripts/verify-android-signer.test.mjs scripts/stage-android-update.test.mjs
+          bash scripts/test-android-auth-preflight.sh
       - name: Build isolated QA package without enabling the production feed
         run: |
           node --input-type=module -e 'import fs from "node:fs"; const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p)); c.identifier="com.marcusdhaynes.deltos.updaterqa"; c.productName="Deltos Updater QA"; fs.writeFileSync(p,JSON.stringify(c));'
@@ -108,6 +109,11 @@ jobs:
           node scripts/version-ci.mjs
           npm run icons
 
+      - name: Require native Android sign-in qualification before handling signing secrets
+        env:
+          ANDROID_NATIVE_AUTH_QUALIFIED_SHA: ${{ vars.ANDROID_NATIVE_AUTH_QUALIFIED_SHA }}
+          ANDROID_AUTH_BACKEND_ORIGIN: ${{ vars.ANDROID_AUTH_BACKEND_ORIGIN }}
+        run: bash scripts/require-android-auth-qualification.sh
       - name: Verify staging code and build unsigned production package
         env:
           DELTOS_ANDROID_CERT_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
