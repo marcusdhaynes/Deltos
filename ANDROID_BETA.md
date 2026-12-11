@@ -102,7 +102,7 @@ prevent self-review, restrict deployments to protected `main`, and configure:
 
 The staging job never falls back to a test key and has a read-only token. It emits a
 seven-day signed staging artifact and manifest, not a release. First-baseline mode
-requires no existing feed and Android versionCode above 1239. Successor mode requires
+requires no existing feed and a positive Android versionCode. Successor mode requires
 an intact feed with the identical pinned signer, an immutable previous release with a matching
 GitHub asset SHA-256, and a strictly higher versionCode. Both modes reject an occupied
 candidate release or Git tag. The normal QA job is separate, always uses a different app ID
@@ -145,3 +145,21 @@ and unauthenticated token checks. These values are not bypass switches. The know
 Render blueprint hostname returned HTTP 404 for both endpoints on Dec 7 and the
 current native bridge is incomplete, so do not set the qualification variable or promote
 a signed candidate now. The isolated updater fixture does not test Gmail auth.
+
+### Separate Deltos Stable package
+
+The proposed long-lived app ID is `com.marcusdhaynes.deltos.stable`. Its launcher
+label is **Deltos Stable**. It leaves an existing v0.1.239 app
+(`com.marcusdhaynes.deltos`) installed, independent of either package's signing
+key. The stable app is a separate installation, not a migration. Keep the older
+app installed if it holds unsynced data, settings, reminders or queued actions.
+
+The fixture exercises the actual proposed stable app ID and v1→v2 with one
+disposable key confined to the CI emulator. It also installs the exact public
+v0.1.239 APK and verifies each package's original install timestamp and separate
+test data marker. The normal downloadable QA package retains a separate
+`updaterqa` ID; the fixture key and APKs are never uploaded. Android's normal
+**Allow from this source** selection for Deltos Stable is the update opt-in.
+The updater does not set that permission, launch an installer prompt, or change
+Play Protect. Sign-in qualification and owner-controlled production key enrollment
+remain prerequisites, not actions performed by this branch.

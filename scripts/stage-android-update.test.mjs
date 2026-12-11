@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { stageManifest } from './stage-android-update.mjs';
-const pkg = 'com.marcusdhaynes.deltos';
+const pkg = 'com.marcusdhaynes.deltos.stable';
 const pin = 'ab'.repeat(32);
 const signer = 'Signer #1 certificate SHA-256 digest: ' + pin + '\n';
 const apk = Buffer.from('fixture bytes');
 const badge = (n, sdk = 36, id = pkg) => `package: name='${id}' versionCode='${n}' versionName='12'\ntargetSdkVersion:'${sdk}'\n`;
 const stage = (opts = {}) => stageManifest(badge(opts.code ?? 1240, opts.sdk, opts.id), opts.signer ?? signer, pin, opts.apk ?? apk, opts.prior ?? 'first');
 
-test('first baseline is above all old beta codes and metadata matches wire protocol', () => {
-  assert.throws(() => stage({code:1239}));
+test('first baseline has a positive code independent of legacy and metadata matches wire protocol', () => {
+  assert.throws(() => stage({code:0}));
+  assert.equal(stage({code:1}).versionCode, 1);
   assert.deepEqual(stage(), {packageName: pkg, signerSha256: pin, versionCode: 1240, size: apk.length,
     sha256: createHash('sha256').update(apk).digest('hex'), tag:'deltos-android-1240', file:'Deltos.apk'});
 });

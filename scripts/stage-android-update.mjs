@@ -3,8 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReleaseSigner } from './verify-android-signer.mjs';
 
-const PACKAGE = 'com.marcusdhaynes.deltos';
-const LEGACY_LAST = 1239;
+const PACKAGE = 'com.marcusdhaynes.deltos.stable';
 const MAX_APK = 160 * 1024 * 1024;
 const code = (value) => Number.isInteger(value) && value > 0 && value <= 2_100_000_000;
 const priorValid = (p, pin) => p && p.packageName === PACKAGE && p.signerSha256 === pin &&
@@ -19,7 +18,7 @@ export function stageManifest(badging, signerOutput, cert, apk, baseline) {
     throw new Error('APK package identity or target Android SDK does not qualify');
   }
   const versionCode = Number(packages[0][2]);
-  const previous = baseline === 'first' ? LEGACY_LAST : (priorValid(baseline, pin) ? baseline.versionCode : NaN);
+  const previous = baseline === 'first' ? 0 : (priorValid(baseline, pin) ? baseline.versionCode : NaN);
   if (!code(versionCode) || !(versionCode > previous)) throw new Error('Missing valid same-signer baseline or nonincreasing version');
   if (!Buffer.isBuffer(apk) || apk.length === 0 || apk.length > MAX_APK) throw new Error('APK has invalid length');
   return {

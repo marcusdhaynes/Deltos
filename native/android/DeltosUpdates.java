@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The publisher-signed GitHub channel only. No UI, permission changes or input simulation. */
 public final class DeltosUpdates extends ContentProvider {
-    private static final String APP = DeltosUpdateConfig.FIXTURE ? "com.marcusdhaynes.deltos.updaterqa" : "com.marcusdhaynes.deltos";
+    private static final String APP = "com.marcusdhaynes.deltos.stable";
     private static final String TAG = "DeltosUpdates";
     private static final String BASE = DeltosUpdateConfig.FIXTURE
         ? "http://10.0.2.2:8765/" : "https://github.com/marcusdhaynes/Deltos/releases/download/";

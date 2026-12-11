@@ -2,7 +2,8 @@
 set -euo pipefail
 # The integration pair is tiny and uses the real Deltos updater Java source.
 # Only its isolated fixture app can use the emulator's host HTTP endpoint.
-pkg=com.marcusdhaynes.deltos.updaterqa
+pkg=com.marcusdhaynes.deltos.stable
+legacy=com.marcusdhaynes.deltos
 w=$(mktemp -d)
 server=
 cleanup() {
@@ -17,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 tools=$ANDROID_HOME/build-tools/36.0.0
 jar=$ANDROID_HOME/platforms/android-36/android.jar
-mkdir -p "$w/src" "$w/classes" "$w/dex" "$w/feed/deltos-android-feed" "$w/feed/deltos-android-90102"
+mkdir -p "$w/src" "$w/classes" "$w/dex" "$w/feed/deltos-android-feed" "$w/feed/deltos-android-2"
 export FIXTURE_PASS
 FIXTURE_PASS="$(openssl rand -hex 24)"
 keytool -genkeypair -noprompt -keystore "$w/fixture.p12" -storetype PKCS12   -storepass:env FIXTURE_PASS -keypass:env FIXTURE_PASS -alias fixture   -keyalg RSA -keysize 3072 -validity 7 -dname "CN=Deltos updater emulator fixture"
@@ -61,7 +62,7 @@ EOF
 javac --release 8 -cp "$jar" -d "$w/classes" "$w/src/"*.java
 (cd "$w/classes"; jar cf "$w/all.jar" .)
 "$tools/d8" --lib "$jar" --min-api 31 --output "$w/dex" "$w/all.jar"
-for version in 90101 90102; do
+for version in 1 2; do
   raw="$w/raw-$version.apk"
   "$tools/aapt2" link -I "$jar" --manifest "$w/AndroidManifest.xml" -o "$raw" \
     --min-sdk-version 31 --target-sdk-version 36 --version-code "$version" --version-name "fixture-$version"
@@ -72,21 +73,32 @@ for version in 90101 90102; do
   "$tools/apksigner" verify --verbose --print-certs "$w/$version.apk" > "$w/$version.signer"
   DELTOS_ANDROID_CERT_SHA256="$pin" node scripts/verify-android-signer.mjs "$w/$version.signer"
 done
-cp "$w/90102.apk" "$w/feed/deltos-android-90102/Deltos.apk"
+cp "$w/2.apk" "$w/feed/deltos-android-2/Deltos.apk"
 python3 - "$w" "$pkg" "$pin" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
 root, package, pin = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-apk = root / 'feed/deltos-android-90102/Deltos.apk'
+apk = root / 'feed/deltos-android-2/Deltos.apk'
 (root / 'feed/deltos-android-feed/deltos-update.json').write_text(json.dumps(dict(
-    packageName=package, signerSha256=pin, versionCode=90102, size=apk.stat().st_size,
-    sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), tag='deltos-android-90102', file=apk.name)))
+    packageName=package, signerSha256=pin, versionCode=2, size=apk.stat().st_size,
+    sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), tag='deltos-android-2', file=apk.name)))
 PY
 version_code() { adb shell dumpsys package "$pkg" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
 install_time() { adb shell dumpsys package "$pkg" | grep firstInstallTime | head -1; }
 focus() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true; }
-# ADB installs only the baseline and mimics prior consent, never the target.
-adb install "$w/90101.apk"
+# Install exact existing beta into the clean emulator first. It must remain untouched.
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  'https://github.com/marcusdhaynes/Deltos/releases/download/v0.1.239/Deltos-Android-Beta-195af98a51d5fb6417c35c45c08282d112798b32.apk' \
+  -o "$w/legacy.apk"
+echo "3ef4a69c0b2c6ab35a683e9a3f298ab196f3a502d5b3709d3c39c1ba93ba9356  $w/legacy.apk" | sha256sum -c
+adb install "$w/legacy.apk"
+legacy_state() { adb shell dumpsys package "$legacy" | grep -E 'versionCode=1239 |firstInstallTime='; }
+legacy_initial="$(legacy_state)"
+[[ "$legacy_initial" = *versionCode=1239* && "$legacy_initial" = *firstInstallTime=* ]]
+legacy_marker="/sdcard/Android/data/$legacy/files/legacy-marker"
+adb shell "mkdir -p /sdcard/Android/data/$legacy/files && echo legacy-keep > $legacy_marker"
+# ADB installs only the legacy and new baseline, never the target.
+adb install "$w/1.apk"
 adb shell appops set --uid "$pkg" REQUEST_INSTALL_PACKAGES allow
 adb logcat -c
 adb shell am start -W -n "$pkg/com.marcusdhaynes.updates.FixtureActivity"
@@ -98,7 +110,7 @@ marker="/sdcard/Android/data/$pkg/files/upgrade-marker"
 adb shell "mkdir -p /sdcard/Android/data/$pkg/files && echo preserve-me > $marker"
 initial=$(install_time)
 test -n "$initial"
-test "$(version_code)" = 90101
+test "$(version_code)" = 1
 adb shell input keyevent KEYCODE_HOME
 for i in $(seq 1 20); do
   current_focus=$(focus)
@@ -116,18 +128,21 @@ for i in $(seq 1 47); do
   [[ "$current_focus" = *launcher* ]]
   version=$(version_code)
   echo "Poll $i: version=$version, $current_focus"
-  if [[ "$version" = 90102 ]]; then
+  if [[ "$version" = 2 ]]; then
     test "$(install_time)" = "$initial"
     test "$(adb shell cat "$marker")" = preserve-me
+    test "$(legacy_state)" = "$legacy_initial"
+    test "$(adb shell cat "$legacy_marker")" = legacy-keep
+    echo 'Legacy v0.1.239 coexists; its original install timestamp and data marker are unchanged.'
     adb logcat -d -s DeltosUpdates:I '*:S' > "$w/update.log"
     grep 'Android started update job 21337' "$w/update.log"
-    grep 'Android install result 0 for version 90102' "$w/update.log"
+    grep 'Android install result 0 for version 2' "$w/update.log"
     adb shell dumpsys jobscheduler "$pkg"
     cat "$w/server.log"
     echo "PASS: Deltos updater installed the signed successor naturally in the background without installer interaction."
     exit 0
   fi
-  test "$version" = 90101
+  test "$version" = 1
   sleep 15
 done
 cat "$w/server.log"
