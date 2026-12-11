@@ -1,0 +1,39 @@
+name: Verify official Deltos APK cold start
+on:
+  push:
+    branches: ['verify/deltos-official-apk-launch']
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            target: default
+          - api: 36
+            target: google_apis
+    steps:
+      - name: Download only the latest published Deltos beta APK
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
+            https://github.com/marcusdhaynes/Deltos/releases/download/v0.1.239/Deltos-Android-Beta-195af98a51d5fb6417c35c45c08282d112798b32.apk -o Deltos.apk
+          echo '3ef4a69c0b2c6ab35a683e9a3f298ab196f3a502d5b3709d3c39c1ba93ba9356  Deltos.apk' | sha256sum -c
+          unzip -p Deltos.apk 'META-INF/*.RSA' | openssl pkcs7 -inform DER -print_certs | openssl x509 -outform DER > cert.der
+          echo '2f2c639271a48ae4c1cd7de56027c900f4e2d400094168a067b6d195fdbc2951  cert.der' | sha256sum -c
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prove clean install and launch of official download
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          script: bash -euo pipefail -c 'adb install Deltos.apk; adb shell dumpsys package com.marcusdhaynes.deltos | grep "versionCode=1239 "; adb logcat -c; adb shell monkey -p com.marcusdhaynes.deltos -c android.intent.category.LAUNCHER 1; sleep 12; adb shell pidof com.marcusdhaynes.deltos; adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity.*com.marcusdhaynes.deltos|mResumedActivity.*com.marcusdhaynes.deltos"; echo OFFICIAL_DELTOS_APK_CLEAN_INSTALL_AND_LAUNCH_PASS'
