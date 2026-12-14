@@ -5,8 +5,6 @@ on:
     branches: [main]
 permissions:
   contents: write
-# Keep builds from separate commits: older builds must not be cancelled
-# when a newer commit arrives before the APK is ready.
 concurrency:
   group: deltos-android-apk-${{ github.sha }}
   cancel-in-progress: false
@@ -43,79 +41,40 @@ jobs:
           npm run android:build
       - name: Sign APK for Android installation
         env:
-          KEYSTORE_BASE64: ${{ secrets.DELTOS_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.DELTOS_ANDROID_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.DELTOS_ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.DELTOS_ANDROID_KEY_ALIAS }}
+          CERT_SHA256: ${{ vars.DELTOS_ANDROID_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p android-output
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*unsigned.apk' | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "::error::Tauri did not generate a release unsigned APK."
-            exit 1
-          fi
+          if [ -z "$APK" ]; then echo "::error::No unsigned APK"; exit 1; fi
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          if [ -z "$TOOLS" ] || [ ! -x "$TOOLS/apksigner" ] || [ ! -x "$TOOLS/zipalign" ]; then
-            echo "::error::Android build-tools apksigner/zipalign are missing."
-            exit 1
-          fi
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/deltos-signing.jks"
-            export APK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
-            export APK_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-            KEY_ALIAS_VALUE="$KEY_ALIAS"
-            echo "Using persistent release signing credentials from GitHub Secrets."
-          else
-            # Installable PRIVATE TEST APK only. New temporary signing key per run.
-            # Install the next test APK cleanly, or supply stable signing secrets.
-            export APK_KEYSTORE_PASSWORD
-            APK_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
-            export APK_KEY_PASSWORD="$APK_KEYSTORE_PASSWORD"
-            KEY_ALIAS_VALUE="deltos-beta"
-            keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/deltos-signing.jks" \
-              -storetype PKCS12 -storepass "$APK_KEYSTORE_PASSWORD" \
-              -alias "$KEY_ALIAS_VALUE" -keypass "$APK_KEY_PASSWORD" \
-              -keyalg RSA -keysize 3072 -validity 365 \
-              -dname "CN=Deltos Beta,O=Deltos Test"
-            echo "::warning::Signed with a temporary beta key. Future APKs may require uninstalling this test build before installation."
-          fi
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then echo "::error::Signing secrets required"; exit 1; fi
+          base64 --decode ".github/signing/deltos-release.p12.enc.b64" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:KEYSTORE_PASSWORD > "$RUNNER_TEMP/release.p12"
+          export APK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          export APK_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           "$TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/deltos-aligned.apk"
-          "$TOOLS/apksigner" sign \
-            --ks "$RUNNER_TEMP/deltos-signing.jks" \
-            --ks-key-alias "$KEY_ALIAS_VALUE" \
-            --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD \
-            --out android-output/Deltos-Android-Beta.apk "$RUNNER_TEMP/deltos-aligned.apk"
-          "$TOOLS/apksigner" verify --verbose --print-certs android-output/Deltos-Android-Beta.apk
-          test -s android-output/Deltos-Android-Beta.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-key-alias "$KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out android-output/Deltos-Android.apk "$RUNNER_TEMP/deltos-aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs android-output/Deltos-Android.apk | tee "$RUNNER_TEMP/certs.txt"
+          grep -qi "certificate SHA-256 digest: $CERT_SHA256" "$RUNNER_TEMP/certs.txt"
+          test -s android-output/Deltos-Android.apk
       - name: Upload verified installable APK
         uses: actions/upload-artifact@v4
         with:
           name: Deltos-Android-Installable-APK
-          path: android-output/Deltos-Android-Beta.apk
+          path: android-output/Deltos-Android.apk
           if-no-files-found: error
           retention-days: 90
-
-      - name: Preserve installable APK in permanent snapshot release
+      - name: Publish proper GitHub Release (non-prerelease)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="v0.1.$(git rev-list --count HEAD)"
-          FALLBACK="snapshot-${GITHUB_SHA}"
-          for ATTEMPT in $(seq 1 40); do
-            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
-            if gh release view "$FALLBACK" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              TAG="$FALLBACK"
-              break
-            fi
-            sleep 5
-          done
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
-          VERSIONED="android-output/Deltos-Android-Beta-${GITHUB_SHA}.apk"
-          cp android-output/Deltos-Android-Beta.apk "$VERSIONED"
-          sha256sum "$VERSIONED" > "${VERSIONED}.sha256"
-          gh release upload "$TAG" "$VERSIONED" "${VERSIONED}.sha256" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+          sha256sum android-output/Deltos-Android.apk > android-output/Deltos-Android.apk.sha256
+          gh release create "$TAG" android-output/Deltos-Android.apk android-output/Deltos-Android.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "Deltos $TAG" --notes "Full Deltos Android release. Silent update via in-app ribbon and Settings Updates." || gh release upload "$TAG" android-output/Deltos-Android.apk android-output/Deltos-Android.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --draft=false
