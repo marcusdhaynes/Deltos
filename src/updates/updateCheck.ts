@@ -1,6 +1,11 @@
 // Uniform auto-update check — see updates/UPDATES_SPEC.md.
 // Fetches the latest GitHub Release for this repo and compares semver.
+import { isTauri } from '../platform';
+
 export const GITHUB_REPO = 'marcusdhaynes/Deltos';
+// Web builds are always current: never check or show updates on plain web.
+// Only the native Tauri shell (src/platform.ts) may run the check.
+export const isNativeContext = isTauri;
 export const CURRENT_VERSION = '0.1.0';
 export const LATEST_RELEASE_URL =
   `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
@@ -31,6 +36,7 @@ export function isNewer(candidate: string, current: string): boolean {
 }
 
 export async function checkForUpdate(): Promise<ReleaseInfo | null> {
+  if (!isNativeContext()) return null;
   const res = await fetch(LATEST_RELEASE_URL, {
     headers: { Accept: 'application/vnd.github+json' },
   });
