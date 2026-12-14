@@ -38,7 +38,12 @@ export async function checkForUpdate(): Promise<ReleaseInfo | null> {
   const data: any = await res.json();
   const tag = String(data?.tag_name || '');
   if (!tag || !isNewer(tag, CURRENT_VERSION)) return null;
-  const asset = Array.isArray(data?.assets) ? data.assets[0] : null;
+  // Prefer the installable Android APK; never a checksum/metadata asset.
+  const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
+  const asset =
+    assets.find((a) => /\.apk$/i.test(String(a?.name ?? '')) && a?.browser_download_url) ??
+    assets.find((a) => a?.browser_download_url && !/\.(sha256|txt|json|bundle)$/i.test(String(a?.name ?? ''))) ??
+    null;
   return {
     version: tag.replace(/^v/i, ''),
     tag,
