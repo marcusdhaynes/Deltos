@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "desktop:build": "tauri build",
     "android:init": "tauri android init",
-    "android:build": "tauri android build --apk",
+    "android:build": "tauri android build --apk --target aarch64",
     "icons": "tauri icon app-icon.svg",
     "test:e2e": "playwright test"
   },

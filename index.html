@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#4385ee" />
     <meta name="color-scheme" content="light dark" />
     <!-- Set only after your private authentication backend is deployed and verified. -->
@@ -1552,8 +1552,8 @@ function deltosSafeEmailHtml(raw,showImages){
  const reset='html,body{height:auto!important;min-height:0!important;overflow:visible!important;}body{overflow-wrap:anywhere;}img{max-width:100%;height:auto;}';
  return '<!doctype html><html dir="'+direction+'"><head>'+
   '<meta http-equiv="Content-Security-Policy" content="'+escapeAttr(csp)+'">'+
-  '<meta name="viewport" content="width=device-width, initial-scale=1">'+
-  styleHtml+'<style>'+reset+'</style></head><body'+bodyExtras+'>'+
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'+
+  styleHtml+'<style>'+reset+'</style><style id="somniel-safe-area">:root{--somniel-sat:env(safe-area-inset-top,0px);--somniel-sab:env(safe-area-inset-bottom,0px)}body{padding-top:var(--somniel-sat);padding-bottom:var(--somniel-sab);box-sizing:border-box}#root{min-height:calc(100dvh - var(--somniel-sat) - var(--somniel-sab))}</style></head><body'+bodyExtras+'>'+
   parsed.innerHTML+'</body></html>';
 }
 function DeltosEmailBody({message}){
